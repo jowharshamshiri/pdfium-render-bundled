@@ -57,6 +57,23 @@ produces exactly that layout.
 PKG_CONFIG_PATH=/path/to/pdfium/dist cargo build
 ```
 
+With no library named, the build script makes one: it runs the recipe
+`pdfium-bundle.txt` pins, which takes hours, and keeps the library for later
+builds in `PDFIUM_BUNDLE_DIST_DIR`, or in cargo's own build directory without it.
+
+On Linux, PDFium is compiled against the sysroot the target's C flags name, as
+the crates that compile C with `cc` are:
+
+```bash
+CFLAGS_x86_64_unknown_linux_gnu=--sysroot=/path/to/sysroot cargo build
+```
+
+A program that links it then runs on that distribution's glibc and newer. The
+path is absolute, and one without C library headers stops the build, naming it.
+Each sysroot has a library of its own, in a directory beside
+`PDFIUM_BUNDLE_DIST_DIR` named for it, so it never replaces the one a build
+without a sysroot made.
+
 PDFium is C++, so a C++ standard library is linked too; `pdfium.pc` records
 which one the build expects.
 
