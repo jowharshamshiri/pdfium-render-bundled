@@ -1,8 +1,8 @@
 # Rust Test Catalog
 
-**Total Tests:** 59
+**Total Tests:** 62
 
-**Numbered Tests:** 59
+**Numbered Tests:** 62
 
 **Unnumbered Tests:** 0
 
@@ -75,11 +75,14 @@ This catalog lists all tests in the Rust codebase.
 | test0057 | `test0057_group_bounds` | TEST0057: Group bounds | src/pdf/document/page/object/group.rs:1004 |
 | test0058 | `test0058_group_text` | TEST0058: Group text | src/pdf/document/page/object/group.rs:1040 |
 | test0059 | `test0059_group_apply` | TEST0059: Group apply | src/pdf/document/page/object/group.rs:1071 |
+| test0060 | `test0060_a_build_with_no_sysroot_keeps_the_library_it_has` | TEST0060: A build with no sysroot keeps the library it has | tests/recipe.rs:20 |
+| test0061 | `test0061_a_sysroot_has_a_library_of_its_own` | TEST0061: A sysroot has a library of its own | tests/recipe.rs:47 |
+| test0062 | `test0062_the_c_flags_name_the_sysroot` | TEST0062: The C flags name the sysroot | tests/recipe.rs:72 |
 ---
 
 *Generated from Rust source tree*
-*Total tests: 59*
-*Total numbered tests: 59*
+*Total tests: 62*
+*Total numbered tests: 62*
 *Total unnumbered tests: 0*
 *Total numbered tests missing descriptions: 0*
 *Total numbering mismatches: 0*

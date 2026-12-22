@@ -7,13 +7,20 @@
 # version. build.rs clones it at this tag into the build directory and runs it
 # when no built library is present.
 #
-# Changing either line changes the build identity, so a library produced by a
-# previous recipe is never silently reused.
+# `library` is the first revision of the recipe that builds the library `tag`
+# builds, and is what the build identity is made of. Moving it makes every
+# library already built, on every platform, one to build again; so it moves with
+# `tag` when a revision changes what is in the library, and stays when it does
+# not.
 #
 # v1.14.0 pins the PDFium revision the recipe builds. Until it, the recipe ran
 # `gclient sync` with no revision and took PDFium's tip of main, so this crate
 # linked a different PDFium every day: the Windows build stopped when Chromium
 # moved its toolchain to a Visual Studio SDK that Microsoft ships no installer
 # component for, without a line changing in either repository.
+#
+# v1.15.0 can be given a sysroot on Linux. Without one it builds what v1.14.0
+# did.
 repo = https://github.com/jowharshamshiri/pdfium_bundle.git
-tag = v1.14.0
+tag = v1.15.0
+library = v1.14.0
