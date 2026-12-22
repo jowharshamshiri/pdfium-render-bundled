@@ -58,8 +58,8 @@ PKG_CONFIG_PATH=/path/to/pdfium/dist cargo build
 ```
 
 With no library named, the build script makes one: it runs the recipe
-`pdfium-bundle.txt` pins, which takes hours, and keeps the library for later
-builds in `PDFIUM_BUNDLE_DIST_DIR`, or in cargo's own build directory without it.
+`pdfium-bundle.txt` pins, which downloads some 14 GiB and then compiles, and
+keeps the library for later builds in `PDFIUM_BUNDLE_DIST_DIR`, or in cargo's own build directory without it.
 
 On Linux, PDFium is compiled against the sysroot the target's C flags name, as
 the crates that compile C with `cc` are:
