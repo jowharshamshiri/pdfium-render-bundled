@@ -109,7 +109,7 @@ publish = true
 readme = "README.md"
 repository = "https://github.com/jowharshamshiri/pdfium-render-bundled"
 rust-version = "1.61"
-version = "1.479.5"
+version = "1.480.15"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 libloading = "0"

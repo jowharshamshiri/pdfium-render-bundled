@@ -78,7 +78,11 @@ fn test0062_the_c_flags_name_the_sysroot() {
     }
     assert_eq!(named_sysroot(LINUX, "-O2"), Ok(None));
     assert_eq!(named_sysroot(LINUX, ""), Ok(None));
-    assert_eq!(named_sysroot("aarch64-apple-darwin", &format!("--sysroot={path}")), Ok(None));
+    for target in ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu"] {
+        for flags in [format!("--sysroot={path}"), "--sysroot=/absent".to_string()] {
+            assert_eq!(named_sysroot(target, &flags), Ok(None), "{target}: {flags}");
+        }
+    }
     std::fs::remove_dir_all(&dir).unwrap();
     for flags in [format!("--sysroot={path}"), "--sysroot".to_string(), "--sysroot=relative".to_string()] {
         let refused = named_sysroot(LINUX, &flags).expect_err(&flags);
