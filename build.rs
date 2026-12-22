@@ -192,8 +192,8 @@ fn build_bindings_for_one_pdfium_release(release: &str) -> Result<(), BuildError
 /// search path matched nothing and the failure arrived much later as an
 /// unresolved-symbol link error naming PDFium internals.
 ///
-/// Be warned that the first build is genuinely large — Chromium's toolchain, a
-/// full source sync, tens of gigabytes of scratch and hours of compilation. It
+/// Be warned that the first build is genuinely large — Chromium's toolchain and
+/// a full source sync, some 14 GiB in all, and then the compilation. It
 /// is cached by build identity afterwards, so it happens once per library the
 /// recipe builds, platform and sysroot ([`recipe::Recipe::identity`]).
 ///
@@ -510,7 +510,7 @@ fn run_pdfium_recipe(
 
     println!(
         "cargo:warning=pdfium-render-bundled: building PDFium into {dist:?}. This is \
-         Chromium's build system — tens of gigabytes of scratch and hours of compilation, \
+         Chromium's build system — some 14 GiB downloaded the first time, then the compile, \
          once per library, platform and sysroot."
     );
     let script = if cfg!(windows) { "build.ps1" } else { "build.sh" };
