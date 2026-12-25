@@ -1,7 +1,7 @@
 [build-dependencies.bundle-archive]
 git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
 optional = true
-rev = "3a057e8f1025d03fca6d61f68994cc22ed650dcb"
+rev = "8675dea2f09dff7b5ba0c563e8e5f85d22e2160c"
 
 [build-dependencies.bindgen]
 optional = true
@@ -42,7 +42,7 @@ version = "0.25"
 
 [dev-dependencies.bundle-archive]
 git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
-rev = "3a057e8f1025d03fca6d61f68994cc22ed650dcb"
+rev = "8675dea2f09dff7b5ba0c563e8e5f85d22e2160c"
 
 [dev-dependencies]
 axum = "0"
