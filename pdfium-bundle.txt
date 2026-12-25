@@ -1,26 +1,17 @@
 # The recipe that produces the static PDFium this crate links.
 #
 # PDFium is Chromium's build system: depot_tools, a gclient sync of the full
-# source tree, ninja — tens of gigabytes of scratch and hours of compilation.
-# That recipe lives in its own repository rather than here, so this file pins
-# WHICH revision of it produces the library, exactly as a dependency pins a
-# version. build.rs clones it at this tag into the build directory and runs it
-# when no built library is present.
+# source tree, some 14 GiB, and then ninja. That recipe lives in its own
+# repository rather than here, so this file pins WHICH revision of it produces
+# the library, exactly as a dependency pins a version. archives.txt pins the
+# libraries released from it; build.rs clones the recipe at `tag` and runs it for
+# a build that has none of those to link.
 #
 # `library` is the first revision of the recipe that builds the library `tag`
-# builds, and is what the build identity is made of. Moving it makes every
-# library already built, on every platform, one to build again; so it moves with
-# `tag` when a revision changes what is in the library, and stays when it does
-# not.
-#
-# v1.14.0 pins the PDFium revision the recipe builds. Until it, the recipe ran
-# `gclient sync` with no revision and took PDFium's tip of main, so this crate
-# linked a different PDFium every day: the Windows build stopped when Chromium
-# moved its toolchain to a Visual Studio SDK that Microsoft ships no installer
-# component for, without a line changing in either repository.
-#
-# v1.20.17 can be given a sysroot on Linux. Without one it builds what v1.14.0
-# did.
+# builds, and is what a library is known by. Moving it makes every library
+# already built or released, on every platform, one to build again; so it moves
+# with `tag` when a revision changes what is in the library, and stays when it
+# does not.
 repo = https://github.com/jowharshamshiri/pdfium_bundle.git
-tag = v1.20.17
-library = v1.14.0
+tag = v1.22.24
+library = v1.22.24

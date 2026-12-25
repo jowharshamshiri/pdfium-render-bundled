@@ -31,8 +31,8 @@ This fork:
 
 - links a **static** PDFium at build time, so there is one file to ship, sign
   and install, and a missing or mismatched PDFium is a compile error;
-- resolves the library and headers through `pkg-config`, so the PDFium build is
-  chosen by configuration rather than compiled in;
+- downloads that library, built and released for each platform, and checks it, so
+  no build needs Chromium's toolchain;
 - keeps upstream's public API, so switching between the two is a dependency
   change rather than a rewrite.
 
@@ -48,18 +48,38 @@ git = "https://github.com/jowharshamshiri/pdfium-render-bundled"
 tag = "v1.469.4233"
 ```
 
-The build needs a static PDFium discoverable through `pkg-config` — a
-`pdfium.pc` naming the include path and the library. Any static build will do;
-[`pdfium-bundle`](https://github.com/jowharshamshiri/pdfium_bundle) is one that
-produces exactly that layout.
+### Where PDFium comes from
+
+`archives.txt` pins a library released by
+[pdfium_bundle](https://github.com/jowharshamshiri/pdfium_bundle) for each
+platform. The build script downloads the one for its target, refuses it unless
+its SHA-256 is the pinned one, and unpacks it into `STATIC_BUNDLES_CACHE_DIR`, or
+`static-bundles` in the user's cache folder (`~/Library/Caches`, `~/.cache`,
+`%LOCALAPPDATA%`). Every checkout on the machine links that one copy.
+
+It links on the glibc or macOS its `archives.txt` entry names, and newer. A build
+it does not fit (an older system, a platform with no archive, or a pinned recipe
+whose library is not released yet) says why and builds PDFium from source. With no
+network, an archive already unpacked is linked; one that is missing stops the
+build, which says what to download and where to put it.
+
+To link a static PDFium of your own, name the directory it is in:
 
 ```bash
-PKG_CONFIG_PATH=/path/to/pdfium/dist cargo build
+PDFIUM_STATIC_LIB_PATH=/path/to/pdfium/lib cargo build
 ```
 
-With no library named, the build script makes one: it runs the recipe
-`pdfium-bundle.txt` pins, which downloads some 14 GiB and then compiles, and
-keeps the library for later builds in `PDFIUM_BUNDLE_DIST_DIR`, or in cargo's own build directory without it.
+### Building PDFium from source
+
+```bash
+PDFIUM_BUNDLE_FROM_SOURCE=1 cargo build
+```
+
+The build script runs the recipe `pdfium-bundle.txt` pins, which downloads some
+14 GiB and then compiles. The library is kept for later builds in a directory of
+its own, named for what it was built from: beside `PDFIUM_BUNDLE_DIST_DIR` when
+that is set, and otherwise in cargo's build directory. No build replaces the
+library of another.
 
 On Linux, PDFium is compiled against the sysroot the target's C flags name, as
 the crates that compile C with `cc` are:
@@ -70,12 +90,9 @@ CFLAGS_x86_64_unknown_linux_gnu=--sysroot=/path/to/sysroot cargo build
 
 A program that links it then runs on that distribution's glibc and newer. The
 path is absolute, and one without C library headers stops the build, naming it.
-Each sysroot has a library of its own, in a directory beside
-`PDFIUM_BUNDLE_DIST_DIR` named for it, so it never replaces the one a build
-without a sysroot made.
 
-PDFium is C++, so a C++ standard library is linked too; `pdfium.pc` records
-which one the build expects.
+PDFium is C++, so a C++ standard library is linked too: the feature `libc++` or
+`libstdc++` says which.
 
 For everything else — rendering pages to bitmaps, extracting text, editing and
 creating documents — see
@@ -101,7 +118,6 @@ Note that linking PDFium brings its own obligations. PDFium is BSD 3-Clause and
 its tree incorporates third-party libraries — FreeType, libjpeg-turbo,
 libopenjpeg, libpng, zlib, Skia, Abseil and others — each under its own terms,
 several with attribution requirements of their own. `LICENSE.md` explains this;
-the authoritative list for any particular binary is the `LICENSE` file and
-`third_party/` directory of the PDFium checkout it was built from.
+the licences of what is in a library are in the `licences/` folder it came with.
 
 This is a pointer, not legal advice.

@@ -1,8 +1,8 @@
 # Rust Test Catalog
 
-**Total Tests:** 62
+**Total Tests:** 63
 
-**Numbered Tests:** 62
+**Numbered Tests:** 63
 
 **Unnumbered Tests:** 0
 
@@ -75,14 +75,15 @@ This catalog lists all tests in the Rust codebase.
 | test0057 | `test0057_group_bounds` | TEST0057: Group bounds | src/pdf/document/page/object/group.rs:1004 |
 | test0058 | `test0058_group_text` | TEST0058: Group text | src/pdf/document/page/object/group.rs:1040 |
 | test0059 | `test0059_group_apply` | TEST0059: Group apply | src/pdf/document/page/object/group.rs:1071 |
-| test0060 | `test0060_a_build_with_no_sysroot_keeps_the_library_it_has` | TEST0060: A build with no sysroot keeps the library it has | tests/recipe.rs:20 |
-| test0061 | `test0061_a_sysroot_has_a_library_of_its_own` | TEST0061: A sysroot has a library of its own | tests/recipe.rs:47 |
-| test0062 | `test0062_the_c_flags_name_the_sysroot` | TEST0062: The C flags name the sysroot | tests/recipe.rs:72 |
+| test0060 | `test0060_a_library_is_known_by_the_revision_that_first_builds_it` | TEST0060: A library is known by the revision that first builds it | tests/recipe.rs:22 |
+| test0061 | `test0061_no_build_replaces_another_library` | TEST0061: No build replaces another library | tests/recipe.rs:49 |
+| test0062 | `test0062_the_c_flags_name_the_sysroot` | TEST0062: The C flags name the sysroot | tests/recipe.rs:74 |
+| test0063 | `test0063_the_pinned_archives_can_be_read` | TEST0063: The pinned archives can be read | tests/recipe.rs:94 |
 ---
 
 *Generated from Rust source tree*
-*Total tests: 62*
-*Total numbered tests: 62*
+*Total tests: 63*
+*Total numbered tests: 63*
 *Total unnumbered tests: 0*
 *Total numbered tests missing descriptions: 0*
 *Total numbering mismatches: 0*

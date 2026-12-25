@@ -1,12 +1,11 @@
-//! Which PDFium a build links: the pinned recipe, the sysroot it is compiled
-//! against, and the identity a built library is known by.
+//! Which PDFium a build links: the pinned recipe, what it is compiled against,
+//! and the identity a built library is known by.
 //!
 //! Apart from `build.rs` so that `tests/recipe.rs` can hold it to account: a
-//! changed identity costs whoever builds next hours, and replaces the library
-//! they had.
+//! changed identity is an archive no longer linked and a long build in its
+//! place.
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
+use bundle_archive::{CFlags, Identity};
 use std::path::{Path, PathBuf};
 
 /// The recipe `pdfium-bundle.txt` pins.
@@ -17,8 +16,8 @@ pub struct Recipe {
     pub tag: String,
     /// The first recipe revision that builds the library `tag` builds. A
     /// revision that changes how a library is built, and not what is in it,
-    /// moves `tag` alone, and every library already built is still the one
-    /// wanted.
+    /// moves `tag` alone, and the library already built or released is still
+    /// the one wanted.
     pub library: String,
 }
 
@@ -52,20 +51,18 @@ impl Recipe {
         Ok(Self { repo, tag, library })
     }
 
-    /// What the built library depends on: the recipe that builds it, the
-    /// platform and, for a build against one, the sysroot's headers
-    /// ([`sysroot_digest`]). With no sysroot nothing about one is hashed, so
-    /// the identity is what it was before a sysroot could be named.
-    pub fn identity(&self, target: &str, sysroot: Option<&str>) -> String {
-        let mut hasher = DefaultHasher::new();
-        self.repo.hash(&mut hasher);
-        self.library.hash(&mut hasher);
-        target.hash(&mut hasher);
-        if let Some(digest) = sysroot {
-            "sysroot".hash(&mut hasher);
-            digest.hash(&mut hasher);
+    /// What the built library depends on. The recipe's revision settles
+    /// PDFium's own, its configuration, and the oldest macOS it is for.
+    pub fn identity(&self, target: &str, sysroot_digest: String) -> Identity {
+        Identity {
+            library: "pdfium".to_string(),
+            source: self.repo.clone(),
+            recipe: self.library.clone(),
+            target: target.to_string(),
+            macos: String::new(),
+            flags: String::new(),
+            sysroot: sysroot_digest,
         }
-        format!("{:016x}", hasher.finish())
     }
 }
 
@@ -75,89 +72,23 @@ pub fn flags_variable(target: &str) -> String {
     format!("CFLAGS_{}", target.replace('-', "_"))
 }
 
-/// The sysroot `flags` (the value of [`flags_variable`]) name for `target`
-/// with `--sysroot`, the last one named as a compiler takes it. `None` where
-/// they name none, and for a target that is not Linux, which has no recipe for
-/// one. One that has no C library headers is refused, naming it.
-pub fn named_sysroot(target: &str, flags: &str) -> Result<Option<PathBuf>, String> {
+/// What `flags` (the value of [`flags_variable`]) say PDFium is compiled with
+/// for `target`: the sysroot, on Linux, and nothing else. The recipe takes no
+/// other flag, and none at all on another platform.
+pub fn sysroot_flags(target: &str, flags: &str) -> Result<CFlags, String> {
     if !target.contains("-linux-") {
-        return Ok(None);
+        return Ok(CFlags::default());
     }
-    let mut named = None;
-    let mut words = flags.split_whitespace();
-    while let Some(word) = words.next() {
-        if let Some(path) = word.strip_prefix("--sysroot=") {
-            named = Some(path);
-        } else if word == "--sysroot" {
-            named = Some(words.next().unwrap_or(""));
-        }
-    }
-    let Some(named) = named else { return Ok(None) };
-    let sysroot = PathBuf::from(named);
-    if !sysroot.is_absolute() || !sysroot.join("usr/include/features.h").is_file() {
-        return Err(format!(
-            "{} names the sysroot '{named}', which is not the absolute path of a directory with a \
-             C library's headers (usr/include/features.h)",
-            flags_variable(target)
-        ));
-    }
-    Ok(Some(sysroot))
+    let flags = CFlags::parse(flags).map_err(|e| format!("{}: {e}", flags_variable(target)))?;
+    Ok(CFlags { rest: String::new(), ..flags })
 }
 
-/// The headers of `sysroot`, as one word: every file under `usr/include`, by
-/// its path and contents. What a static library is compiled against decides
-/// what it refers to, and nothing else of a sysroot does, so the same sysroot
-/// in another place is the same one.
-pub fn sysroot_digest(sysroot: &Path) -> Result<String, String> {
-    let root = sysroot.join("usr/include");
-    let mut files = Vec::new();
-    let mut pending = vec![root.clone()];
-    while let Some(dir) = pending.pop() {
-        let entries = std::fs::read_dir(&dir).map_err(|e| format!("reading {}: {e}", dir.display()))?;
-        for entry in entries {
-            let path = entry.map_err(|e| format!("reading {}: {e}", dir.display()))?.path();
-            let kind = std::fs::symlink_metadata(&path)
-                .map_err(|e| format!("reading {}: {e}", path.display()))?
-                .file_type();
-            if kind.is_dir() {
-                pending.push(path);
-            } else {
-                files.push((path, kind.is_symlink()));
-            }
-        }
-    }
-    files.sort();
-    let mut hasher = DefaultHasher::new();
-    for (path, is_link) in files {
-        let relative = path.strip_prefix(&root).expect("it was found under the root");
-        relative.to_string_lossy().hash(&mut hasher);
-        if is_link {
-            std::fs::read_link(&path)
-                .map_err(|e| format!("reading {}: {e}", path.display()))?
-                .to_string_lossy()
-                .hash(&mut hasher);
-        } else {
-            std::fs::read(&path)
-                .map_err(|e| format!("reading {}: {e}", path.display()))?
-                .hash(&mut hasher);
-        }
-    }
-    Ok(format!("{:016x}", hasher.finish()))
-}
-
-/// Where the library known by `identity` is. `named` is the directory the
-/// caller gives for it (`PDFIUM_BUNDLE_DIST_DIR`), and `out` cargo's own. A
-/// library built against a sysroot has a directory of its own beside `named`:
-/// builds with and without one alternate on a machine, and in one directory
-/// each would replace the other's hours of work.
-pub fn dist_dir(named: Option<&Path>, out: &Path, identity: &str, against_sysroot: bool) -> PathBuf {
-    match named {
-        Some(dir) if against_sysroot => {
-            let mut name = dir.file_name().unwrap_or_default().to_os_string();
-            name.push(format!("-sysroot-{identity}"));
-            dir.with_file_name(name)
-        }
-        Some(dir) => dir.to_path_buf(),
-        None => out.join(format!("pdfium-dist-{identity}")),
-    }
+/// Where the library known by `identity` is built: a directory of its own,
+/// beside the one the caller gives (`PDFIUM_BUNDLE_DIST_DIR`), or in cargo's
+/// (`out`). No build ever replaces a library another one made.
+pub fn dist_dir(named: Option<&Path>, out: &Path, identity: &Identity) -> PathBuf {
+    let base = named.map_or_else(|| out.join("pdfium-dist"), Path::to_path_buf);
+    let mut name = base.file_name().unwrap_or_default().to_os_string();
+    name.push(format!("-{}", identity.short()));
+    base.with_file_name(name)
 }

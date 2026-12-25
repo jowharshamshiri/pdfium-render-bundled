@@ -177,35 +177,38 @@ fn build_bindings_for_one_pdfium_release(release: &str) -> Result<(), BuildError
     Ok(())
 }
 
-/// Where the PDFium static library is — PRODUCING it first when it is not
-/// already in the build directory.
+/// The variable that asks for a build from source.
+#[cfg(feature = "static")]
+const FROM_SOURCE: &str = "PDFIUM_BUNDLE_FROM_SOURCE";
+
+/// Where the PDFium static library is.
 ///
-/// PDFium is a build product and is never committed. The recipe that produces
-/// it lives in its own repository (`pdfium-bundle.txt` pins which revision), so
-/// this clones that repository into the build directory and runs it, exactly as
-/// the ffmpeg bundle builds its own archives. A consumer resolving this crate
-/// from a git tag therefore needs no manual step and no prebuilt binary.
-///
-/// It used to GUESS instead: `current_dir()/dist/lib`, the directory the
-/// consumer happened to be invoked from — not this crate's, and not anywhere
-/// the library would be. Being wrong there produced no message at all: the
-/// search path matched nothing and the failure arrived much later as an
-/// unresolved-symbol link error naming PDFium internals.
-///
-/// Be warned that the first build is genuinely large — Chromium's toolchain and
-/// a full source sync, some 14 GiB in all, and then the compilation. It
-/// is cached by build identity afterwards, so it happens once per library the
-/// recipe builds, platform and sysroot ([`recipe::Recipe::identity`]).
+/// PDFium is never committed. The recipe that builds it lives in its own
+/// repository (`pdfium-bundle.txt` pins which revision), whose release holds
+/// the library built for each platform. `archives.txt` pins those by their
+/// SHA-256; the one for this target is downloaded once for a machine and
+/// linked from there. A build with none that fits says why and runs the recipe,
+/// as `PDFIUM_BUNDLE_FROM_SOURCE=1` asks for outright: Chromium's toolchain and
+/// a full source sync, some 14 GiB, and then the compilation.
 ///
 /// On Linux the library is compiled against the sysroot the target's C flags
-/// name, as everything else the build compiles is ([`recipe::named_sysroot`]).
+/// name, as everything else the build compiles is ([`recipe::sysroot_flags`]).
 #[cfg(feature = "static")]
 fn bundled_lib_path() -> String {
-    use std::path::PathBuf;
+    use bundle_archive::CFlags;
+    use std::path::{Path, PathBuf};
 
-    println!("cargo:rerun-if-env-changed=PDFIUM_BUNDLE_DIST_DIR");
-    println!("cargo:rerun-if-env-changed=PDFIUM_STATIC_LIB_PATH");
+    for name in [
+        FROM_SOURCE,
+        "PDFIUM_BUNDLE_DIST_DIR",
+        "PDFIUM_STATIC_LIB_PATH",
+        "STATIC_BUNDLES_CACHE_DIR",
+        "MACOSX_DEPLOYMENT_TARGET",
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
     println!("cargo:rerun-if-changed=pdfium-bundle.txt");
+    println!("cargo:rerun-if-changed=archives.txt");
 
     // An outright override: "I already have one, here it is, build nothing."
     // Honoured first and taken at its word — the point of naming a directory is
@@ -216,6 +219,11 @@ fn bundled_lib_path() -> String {
         }
     }
 
+    let from_source = match std::env::var(FROM_SOURCE).as_deref() {
+        Ok("1") => true,
+        Ok("") | Ok("0") | Err(std::env::VarError::NotPresent) => false,
+        other => panic!("pdfium-render-bundled: {FROM_SOURCE} is {other:?}; it is 1 to build from source, or 0"),
+    };
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let pin = manifest_dir.join("pdfium-bundle.txt");
     let recipe = std::fs::read_to_string(&pin)
@@ -223,46 +231,68 @@ fn bundled_lib_path() -> String {
         .and_then(|text| recipe::Recipe::parse(&text))
         .unwrap_or_else(|e| panic!("pdfium-render-bundled: {pin:?}: {e}"));
     let target = std::env::var("TARGET").expect("cargo sets TARGET");
-    let flags = recipe::flags_variable(&target);
-    println!("cargo:rerun-if-env-changed={flags}");
-    let sysroot = recipe::named_sysroot(&target, &std::env::var(&flags).unwrap_or_default())
+    let variable = recipe::flags_variable(&target);
+    println!("cargo:rerun-if-env-changed={variable}");
+    let flags: CFlags = recipe::sysroot_flags(&target, &std::env::var(&variable).unwrap_or_default())
         .unwrap_or_else(|e| panic!("pdfium-render-bundled: {e}"));
-    let digest = sysroot
-        .as_deref()
-        .map(recipe::sysroot_digest)
-        .transpose()
-        .unwrap_or_else(|e| panic!("pdfium-render-bundled: {e}"));
-    let identity = recipe.identity(&target, digest.as_deref());
+    let digest = flags.sysroot_digest().unwrap_or_else(|e| panic!("pdfium-render-bundled: {e}"));
+    let identity = recipe.identity(&target, digest);
+    let c_library = flags.sysroot.as_deref().unwrap_or(Path::new("/"));
 
-    // `PDFIUM_BUNDLE_DIST_DIR` names WHERE the library goes, not merely where
-    // it might already be — so pointing it at an empty directory builds into
-    // it rather than failing. `OUT_DIR` is the default, and is cargo's own
-    // build directory; the override exists because it differs per target
-    // directory and this is far too expensive to repeat per tree.
-    let named = std::env::var("PDFIUM_BUNDLE_DIST_DIR")
-        .ok()
-        .filter(|dir| !dir.trim().is_empty())
-        .map(PathBuf::from);
-    let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
-    let dist = recipe::dist_dir(named.as_deref(), &out, &identity, sysroot.is_some());
-    let archive = dist.join("lib").join(static_library_name());
-    if archive.is_file() && recipe_matches(&dist, &identity) {
-        println!("cargo:rerun-if-changed={}", archive.to_string_lossy());
-        return dist.join("lib").to_string_lossy().into_owned();
+    let dist = if from_source {
+        built_pdfium(&recipe, flags.sysroot.as_deref(), c_library, &identity)
+    } else {
+        released_pdfium(&manifest_dir, c_library, &identity).unwrap_or_else(|why| {
+            println!("cargo:warning=pdfium-render-bundled: {why}; building it from source");
+            built_pdfium(&recipe, flags.sysroot.as_deref(), c_library, &identity)
+        })
+    };
+    let library = dist.join("lib").join(static_library_name());
+    if !library.is_file() {
+        panic!("pdfium-render-bundled: {library:?} is missing: what made {dist:?} and this crate disagree about what it holds.");
     }
-
-    build_pdfium(&recipe, sysroot.as_deref(), &identity, &dist);
-
-    if !archive.is_file() {
-        panic!(
-            "pdfium-render-bundled: {archive:?} is missing after a successful run of the \n\
-             recipe at {} {}. The recipe and this crate disagree about what it \n\
-             produces.",
-            recipe.repo, recipe.tag
-        );
-    }
-    println!("cargo:rerun-if-changed={}", archive.to_string_lossy());
+    println!("cargo:rerun-if-changed={}", library.to_string_lossy());
     dist.join("lib").to_string_lossy().into_owned()
+}
+
+/// The released archive this build links, unpacked on this machine, or why
+/// there is none for it. One that is pinned and cannot be had, or is not what
+/// was pinned, stops the build.
+#[cfg(feature = "static")]
+fn released_pdfium(
+    manifest_dir: &std::path::Path,
+    c_library: &std::path::Path,
+    identity: &bundle_archive::Identity,
+) -> Result<std::path::PathBuf, String> {
+    use bundle_archive::{cache_root, glibc_of, obtain, Build, Choice, Curl, Pins, Version};
+
+    let path = manifest_dir.join("archives.txt");
+    let pins = std::fs::read_to_string(&path)
+        .map_err(|e| e.to_string())
+        .and_then(|text| Pins::parse(&text))
+        .unwrap_or_else(|e| panic!("pdfium-render-bundled: {path:?}: {e}"));
+    let macos = std::env::var("MACOSX_DEPLOYMENT_TARGET")
+        .ok()
+        .filter(|version| !version.trim().is_empty())
+        .map(|version| {
+            Version::parse(&version)
+                .unwrap_or_else(|e| panic!("pdfium-render-bundled: MACOSX_DEPLOYMENT_TARGET: {e}"))
+        });
+    let build = Build {
+        target: &identity.target,
+        library: &identity.library,
+        source: &identity.source,
+        recipe: &identity.recipe,
+        flags: &identity.flags,
+        glibc: glibc_of(c_library),
+        macos,
+    };
+    match pins.choose(&build) {
+        Choice::Source(why) => Err(why),
+        Choice::Archive(pin) => Ok(cache_root(|name| std::env::var(name).ok())
+            .and_then(|cache| obtain(pin, &cache, &Curl, FROM_SOURCE))
+            .unwrap_or_else(|e| panic!("pdfium-render-bundled: {e}"))),
+    }
 }
 
 /// What the recipe calls the static library on this platform.
@@ -292,197 +322,58 @@ fn static_library_name() -> &'static str {
     }
 }
 
-/// Whether a built tree was produced by THIS recipe revision.
-///
-/// A stamp beside the library, not an assumption. Reusing a library built from
-/// a different recipe is how a consumer links against something nobody asked
-/// for — and at this build's cost, nobody would rebuild to find out.
+/// Clone the pinned recipe into the build directory and run it, or reuse the
+/// library it built from exactly this input.
 #[cfg(feature = "static")]
-fn recipe_matches(dist: &std::path::Path, identity: &str) -> bool {
-    std::fs::read_to_string(dist.join(".pdfium-build-id"))
-        .map(|stamp| stamp.trim() == identity)
-        .unwrap_or(false)
-}
-
-/// Whether the process that wrote `owner` is still running.
-///
-/// A lock directory on its own says somebody once started a build; it cannot
-/// say whether they are still at it. The pid inside can: `kill(pid, 0)` asks
-/// the kernel, which is the only party that knows.
-///
-/// Answers TRUE when it cannot tell — an unreadable or malformed file, a pid
-/// this process may not signal. A waiter that guesses "gone" and guesses wrong
-/// starts a second builder against the first, which is hours of work done
-/// twice and two writers in one output directory. Waiting needlessly costs
-/// time; taking over wrongly costs correctness.
-///
-/// A missing file is the one unambiguous answer: locks written before this
-/// have none, and neither does a directory left by a kill between `create_dir`
-/// and the write.
-#[cfg(feature = "static")]
-fn lock_owner_is_alive(owner: &std::path::Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(owner) else {
-        return false;
-    };
-    let Ok(pid) = text.trim().parse::<u32>() else {
-        return true;
-    };
-    if pid == 0 {
-        return true;
-    }
-    owner_pid_is_alive(pid)
-}
-
-// `kill(2)`, declared here rather than taken from a crate: a build script's
-// dependencies are built before every build that uses it, and this needs one
-// symbol.
-//
-// Unix only. There is no `kill` in the MSVC C runtime, and a bare
-// `extern "C" { fn kill }` is not a portable way to ask the question -- it
-// compiles on Windows and then fails the LINK:
-//
-//     error LNK2019: unresolved external symbol kill
-//     fatal error LNK1120: 1 unresolved externals
-//
-// which would turn this lock fix into a build that cannot produce a binary at
-// all on the one platform whose stale locks prompted it.
-#[cfg(all(feature = "static", unix))]
-extern "C" {
-    #[link_name = "kill"]
-    fn libc_kill(pid: i32, sig: i32) -> i32;
-}
-
-/// Signal 0 performs the permission and existence checks and sends nothing.
-/// ESRCH — and only ESRCH — means no such process; EPERM means it is there and
-/// belongs to somebody else.
-#[cfg(all(feature = "static", unix))]
-fn owner_pid_is_alive(pid: u32) -> bool {
-    if pid > i32::MAX as u32 {
-        return true;
-    }
-    // Parenthesised: at statement position a bare `unsafe { .. }` parses as a
-    // block, so the `==` would have nothing to bind to.
-    (unsafe { libc_kill(pid as i32, 0) }) == 0
-        || std::io::Error::last_os_error().raw_os_error() != Some(3)
-}
-
-/// Windows has no `kill`. `OpenProcess` for the limited-information right is
-/// the equivalent question, and the kernel is still the only party that knows.
-///
-/// A handle that opens is not on its own proof of life: a process that has
-/// exited keeps its handle openable for as long as anything holds one, and it
-/// reports `STILL_ACTIVE` only while it really is running. So the exit code
-/// decides, and the handle is always closed.
-///
-/// ERROR_INVALID_PARAMETER (87) is the unambiguous "no such pid". Anything
-/// else -- notably ERROR_ACCESS_DENIED (5) -- means a process is there that
-/// this one may not inspect, which is alive for our purposes: the rule is that
-/// only a certain absence releases the lock.
-#[cfg(all(feature = "static", windows))]
-fn owner_pid_is_alive(pid: u32) -> bool {
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-    const ERROR_INVALID_PARAMETER: i32 = 87;
-    const STILL_ACTIVE: u32 = 259;
-
-    extern "system" {
-        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
-        fn GetExitCodeProcess(handle: isize, code: *mut u32) -> i32;
-        fn CloseHandle(handle: isize) -> i32;
-    }
-
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle == 0 {
-        return std::io::Error::last_os_error().raw_os_error() != Some(ERROR_INVALID_PARAMETER);
-    }
-    let mut code: u32 = 0;
-    let read = unsafe { GetExitCodeProcess(handle, &mut code) };
-    unsafe { CloseHandle(handle) };
-    // Unreadable means undecidable, and undecidable means alive.
-    read == 0 || code == STILL_ACTIVE
-}
-
-/// Clone the pinned recipe into the build directory and run it.
-#[cfg(feature = "static")]
-fn build_pdfium(
+fn built_pdfium(
     recipe: &recipe::Recipe,
     sysroot: Option<&std::path::Path>,
-    identity: &str,
-    dist: &std::path::Path,
-) {
+    c_library: &std::path::Path,
+    identity: &bundle_archive::Identity,
+) -> std::path::PathBuf {
+    use bundle_archive::{glibc_of, BuildLock};
     use std::path::PathBuf;
 
-    let build_root = dist
-        .parent()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let named = std::env::var("PDFIUM_BUNDLE_DIST_DIR")
+        .ok()
+        .filter(|dir| !dir.trim().is_empty())
+        .map(PathBuf::from);
+    let out = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
+    let dist = recipe::dist_dir(named.as_deref(), &out, identity);
+    // Written once the recipe has published its library, so a directory that
+    // has it is whole, and says which library it is.
+    let description = dist.join("build.txt");
+    if description.is_file() {
+        return dist;
+    }
+
+    // One builder at a time: this is the most expensive thing in the
+    // workspace. A build waits only while another one is building.
+    let build_root = dist.parent().expect("a directory with a name has a parent");
+    let lock = BuildLock::acquire(
+        "pdfium-render-bundled",
+        &build_root.join(format!("pdfium-build-{}.lock", identity.short())),
+    );
+    if description.is_file() {
+        lock.release();
+        return dist;
+    }
     let checkout = build_root.join(format!("pdfium-bundle-{}", recipe.tag));
-
-    // One builder at a time. This is the most expensive thing in the workspace;
-    // two cargo invocations doing it at once would be hours wasted twice.
-    //
-    // The lock names its OWNER. A directory on its own says only that somebody
-    // once started a build, and a build that was killed — ^C, a test runner
-    // stopped, a machine rebooted — leaves one that no longer means anything.
-    // The next build then waited the full six hours for a process that did not
-    // exist, at nought per cent CPU, which reads as a hung test rather than as
-    // a wait: `cargo test` sat for forty-eight minutes on a lock whose owner
-    // had been killed three hours earlier.
-    //
-    // So the pid goes inside, and a waiter that finds the owner gone takes over
-    // at once. Only the OWNER's absence releases it: a live builder still holds
-    // it for as long as it runs, however long that is, which is the whole point
-    // of the lock.
-    let lock = build_root.join(format!("pdfium-lock-{identity}"));
-    let owner = lock.join("owner.pid");
-    let _ = std::fs::create_dir_all(&build_root);
-    let mut held = std::fs::create_dir(&lock).is_ok();
-    if held {
-        let _ = std::fs::write(&owner, std::process::id().to_string());
-    } else if !lock_owner_is_alive(&owner) {
-        // Nobody is building. Take it over now rather than in six hours.
-        println!(
-            "cargo:warning=pdfium-render-bundled: taking over an abandoned build \
-             lock at {lock:?} (its owner is gone)"
-        );
-        let _ = std::fs::remove_dir_all(&lock);
-        held = std::fs::create_dir(&lock).is_ok();
-        if held {
-            let _ = std::fs::write(&owner, std::process::id().to_string());
+    let hold = lock.extend_to_children();
+    let result = run_pdfium_recipe(&recipe.repo, &recipe.tag, &checkout, sysroot, &dist).and_then(|()| {
+        let mut text = identity.text();
+        if identity.target.contains("-linux-gnu") {
+            text.push_str(&format!("glibc = {}\n", glibc_of(c_library)?));
         }
-    }
-    if !held {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6 * 60 * 60);
-        while std::time::Instant::now() < deadline {
-            if dist.join("lib").join(static_library_name()).is_file()
-                && recipe_matches(dist, identity)
-            {
-                return;
-            }
-            // Re-checked every time round, not once before the loop: the owner
-            // can die while this waits, and waiting on a dead one is the bug
-            // this whole arrangement exists to avoid.
-            if !lock_owner_is_alive(&owner) {
-                println!(
-                    "cargo:warning=pdfium-render-bundled: the build holding \
-                     {lock:?} went away; taking over"
-                );
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_secs(10));
-        }
-        let _ = std::fs::remove_dir_all(&lock);
-        let _ = std::fs::create_dir(&lock);
-        let _ = std::fs::write(&owner, std::process::id().to_string());
-    }
-
-    let result = run_pdfium_recipe(&recipe.repo, &recipe.tag, &checkout, sysroot, dist);
-    if result.is_ok() {
-        let _ = std::fs::write(dist.join(".pdfium-build-id"), identity);
-    }
-    let _ = std::fs::remove_dir(&lock);
+        std::fs::write(&description, text)
+            .map_err(|e| format!("pdfium-render-bundled: cannot write {description:?}: {e}"))
+    });
+    drop(hold);
+    lock.release();
     if let Err(message) = result {
         panic!("{message}");
     }
+    dist
 }
 
 #[cfg(feature = "static")]

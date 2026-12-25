@@ -1,3 +1,8 @@
+[build-dependencies.bundle-archive]
+git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
+optional = true
+rev = "3a057e8f1025d03fca6d61f68994cc22ed650dcb"
+
 [build-dependencies.bindgen]
 optional = true
 version = "0"
@@ -34,6 +39,10 @@ features = ["jpeg"]
 optional = true
 package = "image"
 version = "0.25"
+
+[dev-dependencies.bundle-archive]
+git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
+rev = "3a057e8f1025d03fca6d61f68994cc22ed650dcb"
 
 [dev-dependencies]
 axum = "0"
@@ -86,7 +95,7 @@ pdfium_future = ["pdfium_use_skia", "pdfium_enable_xfa", "pdfium_enable_v8"]
 pdfium_latest = ["pdfium_7350"]
 pdfium_use_skia = []
 pdfium_use_win32 = ["dep:windows"]
-static = []
+static = ["dep:bundle-archive"]
 sync = ["thread_safe"]
 thread_safe = []
 
@@ -108,8 +117,8 @@ name = "pdfium-render-bundled"
 publish = true
 readme = "README.md"
 repository = "https://github.com/jowharshamshiri/pdfium-render-bundled"
-rust-version = "1.61"
-version = "1.482.23"
+rust-version = "1.89"
+version = "1.483.26"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 libloading = "0"

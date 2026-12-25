@@ -1,0 +1,8 @@
+# The released PDFium archives this version links, one for each platform.
+#
+# build.rs downloads the one for its target and refuses it unless its SHA-256
+# is the one here. It is taken only by a build of the library pdfium-bundle.txt
+# pins (`library`), so moving that builds from source until its own archives are
+# released and pinned. The release command prints these entries.
+#
+# None is released yet.

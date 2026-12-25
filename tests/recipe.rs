@@ -1,31 +1,35 @@
-//! What decides whether a PDFium already built is used or built again.
+//! What decides whether a PDFium already built or released is used, or built
+//! again.
 
 #[path = "../build/recipe.rs"]
 #[allow(dead_code)]
 mod recipe;
 
-use recipe::{dist_dir, named_sysroot, sysroot_digest, Recipe};
+use bundle_archive::Pins;
+use recipe::{dist_dir, sysroot_flags, Recipe};
 use std::path::{Path, PathBuf};
+
+const LINUX: &str = "x86_64-unknown-linux-gnu";
 
 fn pinned() -> Recipe {
     Recipe::parse(include_str!("../pdfium-bundle.txt")).expect("the pinned recipe")
 }
 
-/// TEST0060: a build that names no sysroot keeps the identity its library has
-/// had since recipe v1.14.0, on every platform, so moving to a recipe revision
-/// that builds the same library starts no build and replaces none. The expected
-/// values are written down, not computed: the macOS one is read from a library
-/// built then.
+/// TEST0060: a library is known by the recipe revision that first builds it,
+/// and not by the one that is run, so a revision that changes nothing in the
+/// library starts no build. The expected text is written down, not computed.
 #[test]
-fn test0060_a_build_with_no_sysroot_keeps_the_library_it_has() {
-    assert_ne!(pinned().tag, "v1.14.0", "the recipe that takes a sysroot is a later one");
-    for (target, identity) in [
-        ("aarch64-apple-darwin", "80fc70d06f42c78c"),
-        ("x86_64-unknown-linux-gnu", "ae82297519ed763f"),
-        ("x86_64-pc-windows-msvc", "796c0812947ffe9a"),
-    ] {
-        assert_eq!(pinned().identity(target, None), identity, "{target}");
-    }
+fn test0060_a_library_is_known_by_the_revision_that_first_builds_it() {
+    let recipe = Recipe::parse("repo = https://example.invalid/r.git\ntag = v3\nlibrary = v2\n").unwrap();
+    assert_eq!(
+        recipe.identity("aarch64-apple-darwin", String::new()).text(),
+        "format = 1\nlibrary = pdfium\nsource = https://example.invalid/r.git\nrecipe = v2\n\
+         target = aarch64-apple-darwin\nmacos =\nflags =\nsysroot =\n"
+    );
+    let later = Recipe { tag: "v4".into(), ..recipe.clone() };
+    assert_eq!(later.identity(LINUX, String::new()), recipe.identity(LINUX, String::new()));
+    let changed = Recipe { library: "v4".into(), ..recipe.clone() };
+    assert_ne!(changed.identity(LINUX, String::new()), recipe.identity(LINUX, String::new()));
 }
 
 /// A sysroot at `name` under the test's own scratch, whose C library says it
@@ -33,34 +37,32 @@ fn test0060_a_build_with_no_sysroot_keeps_the_library_it_has() {
 fn sysroot(name: &str, release: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("pdfium-recipe-{}-{name}", std::process::id()));
     let include = dir.join("usr/include");
-    std::fs::create_dir_all(include.join("bits")).unwrap();
+    std::fs::create_dir_all(&include).unwrap();
     std::fs::write(include.join("features.h"), format!("#define __GLIBC_MINOR__ {release}\n")).unwrap();
-    std::fs::write(include.join("bits/types.h"), "").unwrap();
     dir
 }
 
-/// TEST0061: a library built against a sysroot is known apart from one built
-/// against the machine and from one built against another sysroot, in a
-/// directory of its own beside the one the caller names, so neither is taken
-/// for the other or replaces it. The same sysroot in another place is the same.
+/// TEST0061: a library built from source is in a directory of its own beside
+/// the one the caller names, whatever it was compiled against, so no build
+/// replaces a library another one made.
 #[test]
-fn test0061_a_sysroot_has_a_library_of_its_own() {
-    const LINUX: &str = "x86_64-unknown-linux-gnu";
-    let (old, new, moved) = (sysroot("old", "35"), sysroot("new", "43"), sysroot("moved", "35"));
-    let known = |dir: &Path| pinned().identity(LINUX, Some(&sysroot_digest(dir).unwrap()));
-    let machine = pinned().identity(LINUX, None);
-    assert_ne!(known(&old), machine);
-    assert_ne!(known(&old), known(&new));
-    assert_eq!(known(&old), known(&moved));
-
+fn test0061_no_build_replaces_another_library() {
+    let (old, new) = (sysroot("old", "35"), sysroot("new", "43"));
+    let against = |dir: &Path| {
+        let flags = sysroot_flags(LINUX, &format!("--sysroot={}", dir.display())).unwrap();
+        pinned().identity(LINUX, flags.sysroot_digest().unwrap())
+    };
     let named = Path::new("/build/pdfium/dist");
-    let out = Path::new("/out");
-    assert_eq!(dist_dir(Some(named), out, &machine, false), named);
-    let own = dist_dir(Some(named), out, &known(&old), true);
-    assert_eq!(own.parent(), named.parent());
-    assert_ne!(own, named);
-    assert_ne!(own, dist_dir(Some(named), out, &known(&new), true));
-    for dir in [old, new, moved] {
+    let mut places = vec![named.to_path_buf()];
+    for identity in [pinned().identity(LINUX, String::new()), against(&old), against(&new)] {
+        let place = dist_dir(Some(named), Path::new("/out"), &identity);
+        assert_eq!(place.parent(), named.parent());
+        assert!(!places.contains(&place), "{place:?} is another library's");
+        places.push(place);
+    }
+    let own = dist_dir(None, Path::new("/out"), &against(&old));
+    assert_eq!(own.parent(), Some(Path::new("/out")));
+    for dir in [old, new] {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -70,23 +72,25 @@ fn test0061_a_sysroot_has_a_library_of_its_own() {
 /// none, and another platform's, name no sysroot.
 #[test]
 fn test0062_the_c_flags_name_the_sysroot() {
-    const LINUX: &str = "x86_64-unknown-linux-gnu";
     let dir = sysroot("named", "35");
     let path = dir.display().to_string();
+    let named = |target: &str, flags: &str| sysroot_flags(target, flags).map(|flags| flags.sysroot);
     for flags in [format!("-O2 --sysroot={path}"), format!("--sysroot {path} -g"), format!("--sysroot=/other --sysroot={path}")] {
-        assert_eq!(named_sysroot(LINUX, &flags), Ok(Some(dir.clone())), "{flags}");
+        assert_eq!(named(LINUX, &flags), Ok(Some(dir.clone())), "{flags}");
     }
-    assert_eq!(named_sysroot(LINUX, "-O2"), Ok(None));
-    assert_eq!(named_sysroot(LINUX, ""), Ok(None));
+    assert_eq!(named(LINUX, "-O2"), Ok(None));
     for target in ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-pc-windows-gnu"] {
-        for flags in [format!("--sysroot={path}"), "--sysroot=/absent".to_string()] {
-            assert_eq!(named_sysroot(target, &flags), Ok(None), "{target}: {flags}");
-        }
+        assert_eq!(named(target, "--sysroot=/absent"), Ok(None), "{target}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
     for flags in [format!("--sysroot={path}"), "--sysroot".to_string(), "--sysroot=relative".to_string()] {
-        let refused = named_sysroot(LINUX, &flags).expect_err(&flags);
+        let refused = named(LINUX, &flags).expect_err(&flags);
         assert!(refused.contains("CFLAGS_x86_64_unknown_linux_gnu"), "{refused}");
     }
-    assert!(named_sysroot(LINUX, &format!("--sysroot={path}")).unwrap_err().contains(&path));
+}
+
+/// TEST0063: the archives this version pins can be read.
+#[test]
+fn test0063_the_pinned_archives_can_be_read() {
+    Pins::parse(include_str!("../archives.txt")).unwrap();
 }
