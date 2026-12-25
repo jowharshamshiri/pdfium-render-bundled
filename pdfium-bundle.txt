@@ -19,8 +19,8 @@
 # moved its toolchain to a Visual Studio SDK that Microsoft ships no installer
 # component for, without a line changing in either repository.
 #
-# v1.15.0 can be given a sysroot on Linux. Without one it builds what v1.14.0
+# v1.20.17 can be given a sysroot on Linux. Without one it builds what v1.14.0
 # did.
 repo = https://github.com/jowharshamshiri/pdfium_bundle.git
-tag = v1.15.0
+tag = v1.20.17
 library = v1.14.0
