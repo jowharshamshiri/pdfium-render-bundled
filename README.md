@@ -45,7 +45,7 @@ and this fork exists for the case where it is not.
 ```toml
 [dependencies.pdfium-render-bundled]
 git = "https://github.com/jowharshamshiri/pdfium-render-bundled"
-tag = "v1.469.4233"
+tag = "vX.Y.Z"  # the newest tag
 ```
 
 ### Where PDFium comes from

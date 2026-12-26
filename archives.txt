@@ -4,5 +4,29 @@
 # is the one here. It is taken only by a build of the library pdfium-bundle.txt
 # pins (`library`), so moving that builds from source until its own archives are
 # released and pinned. The release command prints these entries.
-#
-# None is released yet.
+
+[x86_64-unknown-linux-gnu]
+url = https://github.com/jowharshamshiri/pdfium_bundle/releases/download/v1.24.0/pdfium-v1.24.0-x86_64-unknown-linux-gnu-9448bcd738f167d6.tar.gz
+size = 8310466
+sha256 = bb62aec61a1f26b388d02781503840029a16a8daf6331b9219d33ad4553bdb0c
+library = pdfium
+source = https://github.com/jowharshamshiri/pdfium_bundle.git
+recipe = v1.24.0
+glibc = 2.35
+
+[aarch64-apple-darwin]
+url = https://github.com/jowharshamshiri/pdfium_bundle/releases/download/v1.24.0/pdfium-v1.24.0-aarch64-apple-darwin-8b9660dcbff7ae23.tar.gz
+size = 7039070
+sha256 = ca745c600b4ba6e1c279f0312a73192f1862782f279f86a1173d1de7bcbc7d2f
+library = pdfium
+source = https://github.com/jowharshamshiri/pdfium_bundle.git
+recipe = v1.24.0
+macos = 13.0
+
+[x86_64-pc-windows-msvc]
+url = https://github.com/jowharshamshiri/pdfium_bundle/releases/download/v1.24.0/pdfium-v1.24.0-x86_64-pc-windows-msvc-9d0ddcde510b3c55.tar.gz
+size = 10143996
+sha256 = 5ceb5f8eaa2cf42d98aa4a7a1273a5af57a22b74bb251487502aff30a5956890
+library = pdfium
+source = https://github.com/jowharshamshiri/pdfium_bundle.git
+recipe = v1.24.0
