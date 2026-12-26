@@ -1,7 +1,7 @@
 [build-dependencies.bundle-archive]
 git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
 optional = true
-rev = "54a3084249ad407fd9d7bb29067f3056376a37d2"
+rev = "bf872e7beeea9b758374356863da46200327bccd"
 
 [build-dependencies.bindgen]
 optional = true
@@ -42,7 +42,7 @@ version = "0.25"
 
 [dev-dependencies.bundle-archive]
 git = "https://github.com/jowharshamshiri/ffmpeg-bundle"
-rev = "54a3084249ad407fd9d7bb29067f3056376a37d2"
+rev = "bf872e7beeea9b758374356863da46200327bccd"
 
 [dev-dependencies]
 axum = "0"
@@ -118,7 +118,7 @@ publish = true
 readme = "README.md"
 repository = "https://github.com/jowharshamshiri/pdfium-render-bundled"
 rust-version = "1.89"
-version = "1.485.45"
+version = "1.486.48"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 libloading = "0"
