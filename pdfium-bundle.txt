@@ -13,5 +13,5 @@
 # with `tag` when a revision changes what is in the library, and stays when it
 # does not.
 repo = https://github.com/jowharshamshiri/pdfium_bundle.git
-tag = v1.23.30
-library = v1.23.30
+tag = v1.24.0
+library = v1.24.0
